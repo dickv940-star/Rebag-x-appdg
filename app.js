@@ -5,6 +5,17 @@ const preview=$("previewCanvas"),brush=$("brushCanvas"),previewCtx=preview.getCo
 function toast(message){toastEl.textContent=message;toastEl.classList.add("show");clearTimeout(toast._timer);toast._timer=setTimeout(()=>toastEl.classList.remove("show"),3200)}
 function setBusy(busy,label){state.busy=busy;$("removeButton").disabled=busy||!state.source;$("removeButton").textContent=busy?(label||"Memproses…"):"✦ Hapus & ganti background"}
 function setProgress(value,label){$("progressWrap").hidden=false;$("progressBar").style.width=Math.max(0,Math.min(100,value))+"%";$("progressText").textContent=label}
+function updateDiagnostics(){
+  const device=$("diagDevice"),memory=$("diagMemory");
+  if(device)device.textContent=navigator.gpu?"GPU WebGPU tersedia · adapter dicek saat mulai":"CPU / WASM kompatibel";
+  if(memory){
+    const parts=[];
+    if(navigator.deviceMemory)parts.push("RAM perangkat ~"+navigator.deviceMemory+" GB");
+    if(performance.memory&&Number.isFinite(performance.memory.usedJSHeapSize))parts.push("JS heap "+Math.round(performance.memory.usedJSHeapSize/1048576)+" MB");
+    if(navigator.hardwareConcurrency)parts.push(navigator.hardwareConcurrency+" thread logis");
+    memory.textContent=parts.length?parts.join(" · "):"Browser tidak membuka data memori";
+  }
+}
 function finishProgress(){$("progressWrap").hidden=true;$("progressBar").style.width="0%"}
 function imageFromFile(file){return new Promise((resolve,reject)=>{const url=URL.createObjectURL(file),img=new Image();img.onload=()=>resolve({img,url});img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error("File foto tidak dapat dibuka."))};img.src=url})}
 function createCanvas(width,height){const c=document.createElement("canvas");c.width=width;c.height=height;return c}
@@ -223,7 +234,7 @@ async function loadModel(){
         setProgress(32,"Menyiapkan AI mode kompatibel (CPU/WASM)…");
         remover=await pipeline("background-removal","Orangebot/ormbg-ONNX",{device:"wasm",dtype:"uint8"});
       }
-      state.remover=remover;return remover;
+      state.remover=remover;$("diagModel").textContent="Siap · model tersimpan di sesi";updateDiagnostics();return remover;
     }finally{state.modelLoading=false}
   })();
   try{return await state.modelPromise}finally{state.modelPromise=null}
@@ -298,7 +309,7 @@ async function removeBackground({autoRefine=false,model="ormbg"}={}){
     $("previewStatus").textContent=model==="ben2"?"BEN2 · matte rambut detail":"ORMBG · background terhapus";
     $("resetMask").disabled=false;
     finishProgress();
-    const elapsed=((performance.now()-startedAt)/1000).toFixed(1);
+    const elapsed=((performance.now()-startedAt)/1000).toFixed(1);$("diagDuration").textContent=elapsed+" detik";
     toast(model==="ben2"?"BEN2 selesai. Periksa rambut dan tepian; model alternatif ini masih tahap uji.":`Background berhasil dihapus dalam ${elapsed} detik. Periksa tepi objek sebelum ekspor.`);
   }catch(error){
     console.error(error);
@@ -383,14 +394,14 @@ function paintStroke(point){if(!state.mask||!state.baseMask)return;const ctx=sta
 function onBrushDown(e){if(!state.mask)return;state.pointerDown=true;brush.setPointerCapture(e.pointerId);state.lastPoint=null;const p=getCanvasPoint(e);paintStroke(p);state.lastPoint=p;render()}
 function onBrushMove(e){if(!state.pointerDown)return;const p=getCanvasPoint(e);paintStroke(p);state.lastPoint=p;render()}
 async function onBrushUp(){state.pointerDown=false;state.lastPoint=null;if(state.mask){await decontaminateEdgeColors();render()}}
-async function loadMainPhoto(file){if(!file||!/^image\/(jpeg|png|webp)$/.test(file.type)){toast("Pilih foto JPG, PNG, atau WebP.");return}try{const loaded=await imageFromFile(file);if(state.sourceUrl)URL.revokeObjectURL(state.sourceUrl);state.source=loaded.img;state.sourceUrl=loaded.url;state.width=loaded.img.naturalWidth;state.height=loaded.img.naturalHeight;state.fileName=(file.name||"rebag-photo").replace(/\.[^.]+$/,"").replace(/[^\w-]+/g,"-");state.mask=null;state.baseMask=null;state.cleanedSource=null;$("fileMeta").textContent=file.name+" • "+state.width.toLocaleString("id-ID")+" × "+state.height.toLocaleString("id-ID")+" px";$("previewStatus").textContent="Foto siap diedit";showEditor();$("removeButton").disabled=false;$("previewStatus").textContent="Foto siap · AI sedang disiapkan";loadModel().then(()=>{if(state.source===loaded.img)$("previewStatus").textContent="Foto siap · AI siap digunakan"}).catch(error=>{console.warn("Persiapan AI awal gagal:",error);if(state.source===loaded.img)$("previewStatus").textContent="Foto siap · AI dimuat saat mulai"});toast("Foto siap. Mesin AI mulai disiapkan di latar belakang.")}catch(e){toast(e.message)}}
+async function loadMainPhoto(file){if(!file||!/^image\/(jpeg|png|webp)$/.test(file.type)){toast("Pilih foto JPG, PNG, atau WebP.");return}try{const loaded=await imageFromFile(file);if(state.sourceUrl)URL.revokeObjectURL(state.sourceUrl);state.source=loaded.img;state.sourceUrl=loaded.url;state.width=loaded.img.naturalWidth;state.height=loaded.img.naturalHeight;state.fileName=(file.name||"rebag-photo").replace(/\.[^.]+$/,"").replace(/[^\w-]+/g,"-");state.mask=null;state.baseMask=null;state.cleanedSource=null;$("fileMeta").textContent=file.name+" • "+state.width.toLocaleString("id-ID")+" × "+state.height.toLocaleString("id-ID")+" px";$("previewStatus").textContent="Foto siap diedit";showEditor();$("removeButton").disabled=false;$("previewStatus").textContent="Foto siap · AI sedang disiapkan";loadModel().then(()=>{if(state.source===loaded.img)$("previewStatus").textContent="Foto siap · AI siap digunakan"}).catch(error=>{console.warn("Persiapan AI awal gagal:",error);$("diagModel").textContent="Belum siap · akan dicoba saat mulai";if(state.source===loaded.img)$("previewStatus").textContent="Foto siap · AI dimuat saat mulai"});toast("Foto siap. Mesin AI mulai disiapkan di latar belakang.")}catch(e){toast(e.message)}}
 $("photoInput").addEventListener("change",e=>loadMainPhoto(e.target.files[0]));
 $("dropzone").addEventListener("dragover",e=>{e.preventDefault();$("dropzone").classList.add("dragover")});
 $("dropzone").addEventListener("dragleave",()=>$("dropzone").classList.remove("dragover"));
 $("dropzone").addEventListener("drop",e=>{e.preventDefault();$("dropzone").classList.remove("dragover");loadMainPhoto(e.dataTransfer.files[0])});
 $("removeButton").addEventListener("click",()=>removeBackground({model:"ormbg",autoRefine:false}));
 document.querySelectorAll(".swatch").forEach(b=>{b.addEventListener("click",()=>setBackground(b.dataset.bg))});
-bindLivePicker($("saturationPicker"),"saturation");bindLivePicker($("huePicker"),"hue");bindPickerFields();applyLivePicker();
+bindLivePicker($("saturationPicker"),"saturation");bindLivePicker($("huePicker"),"hue");bindPickerFields();applyLivePicker();updateDiagnostics();
 
 $("backgroundInput").addEventListener("change",async e=>{
   const file=e.target.files&&e.target.files[0];if(!file)return;
