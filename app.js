@@ -1,6 +1,6 @@
 import { pipeline, env, AutoModel, AutoProcessor, RawImage } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2";
 const $ = id => document.getElementById(id);
-const state={source:null,sourceUrl:null,fileName:"rebag-photo",width:0,height:0,mask:null,baseMask:null,background:"transparent",backgroundImage:null,mode:"erase",brushSize:32,edgeCleanup:28,decontaminate:100,cleanedSource:null,remover:null,ben2Remover:null,currentModel:"ormbg",mattingModel:null,mattingProcessor:null,modelLoading:false,busy:false,pointerDown:false,lastPoint:null};
+const state={source:null,sourceUrl:null,fileName:"rebag-photo",width:0,height:0,mask:null,baseMask:null,background:"transparent",backgroundImage:null,backgroundUrl:null,mode:"erase",brushSize:32,edgeCleanup:28,decontaminate:100,cleanedSource:null,remover:null,ben2Remover:null,currentModel:"ormbg",mattingModel:null,mattingProcessor:null,modelLoading:false,busy:false,pointerDown:false,lastPoint:null};
 const preview=$("previewCanvas"),brush=$("brushCanvas"),previewCtx=preview.getContext("2d",{willReadFrequently:true}),brushCtx=brush.getContext("2d"),toastEl=$("toast");
 function toast(message){toastEl.textContent=message;toastEl.classList.add("show");clearTimeout(toast._timer);toast._timer=setTimeout(()=>toastEl.classList.remove("show"),3200)}
 function setBusy(busy,label){state.busy=busy;$("removeButton").disabled=busy||!state.source;$("removeButton").textContent=busy?(label||"Memproses…"):"✦ Hapus & ganti background"}
@@ -320,15 +320,63 @@ async function removeBackground({autoRefine=false,model="ormbg"}={}){
     enableExports();
     if(autoRefine&&state.mask)await refineHairMatting({automatic:true});
   }
-}function setBackground(value){state.background=value;document.querySelectorAll(".swatch").forEach(b=>b.classList.toggle("selected",b.dataset.bg===value));render()}
+}function setBackground(value){
+  state.background=value;
+  document.querySelectorAll(".swatch").forEach(b=>{
+    const selected=typeof value==="string"&&b.dataset.bg===value;
+    b.classList.toggle("selected",selected);
+    b.setAttribute("aria-pressed",String(selected));
+  });
+  render();
+}
 let pickerHue=210,pickerSaturation=100,pickerValue=100;
 function hsvToRgb(h,s,v){s/=100;v/=100;const c=v*s,x=c*(1-Math.abs((h/60)%2-1)),m=v-c;let r=0,g=0,b=0;if(h<60){r=c;g=x}else if(h<120){r=x;g=c}else if(h<180){g=c;b=x}else if(h<240){g=x;b=c}else if(h<300){r=x;b=c}else{r=c;b=x}return [r,g,b].map(n=>Math.round((n+m)*255))}
 function hsvToHex(h,s,v){return "#"+hsvToRgb(h,s,v).map(n=>n.toString(16).padStart(2,"0")).join("")}
 function rgbToHsv(r,g,b){r/=255;g/=255;b/=255;const max=Math.max(r,g,b),min=Math.min(r,g,b),d=max-min;let h=0;if(d){if(max===r)h=60*(((g-b)/d)%6);else if(max===g)h=60*((b-r)/d+2);else h=60*((r-g)/d+4)}if(h<0)h+=360;return [Math.round(h),Math.round(max?d/max*100:0),Math.round(max*100)]}
 function syncPickerFields(color){const [r,g,b]=hsvToRgb(pickerHue,pickerSaturation,pickerValue);[["pickerH",pickerHue],["pickerS",pickerSaturation],["pickerV",pickerValue],["pickerR",r],["pickerG",g],["pickerB",b]].forEach(([id,v])=>$(id).value=v);$("pickerHex").value=color}
 function applyLivePicker(){const color=hsvToHex(pickerHue,pickerSaturation,pickerValue);$("saturationPicker").style.backgroundColor="hsl("+pickerHue+",100%,50%)";$("colorPickerHandle").style.left=pickerSaturation+"%";$("colorPickerHandle").style.top=(100-pickerValue)+"%";$("customColorPreview").style.background=color;syncPickerFields(color);setBackground(color)}
-function updatePickerFromPointer(event,element,kind){const rect=element.getBoundingClientRect();if(kind==="hue"){pickerHue=Math.max(0,Math.min(359,((event.clientX-rect.left)/rect.width)*360));}else{pickerSaturation=Math.max(0,Math.min(100,((event.clientX-rect.left)/rect.width)*100));pickerValue=100-Math.max(0,Math.min(100,((event.clientY-rect.top)/rect.height)*100));}applyLivePicker()}
-function bindLivePicker(element,kind){let dragging=false;element.addEventListener("pointerdown",e=>{dragging=true;element.setPointerCapture(e.pointerId);updatePickerFromPointer(e,element,kind)});element.addEventListener("pointermove",e=>{if(dragging)updatePickerFromPointer(e,element,kind)});const stop=e=>{dragging=false;if(element.hasPointerCapture(e.pointerId))element.releasePointerCapture(e.pointerId)};element.addEventListener("pointerup",stop);element.addEventListener("pointercancel",stop)}
+function updatePickerFromPointer(event,element,kind){
+  const rect=element.getBoundingClientRect();
+  if(!rect.width||!rect.height)return;
+  const x=Math.max(0,Math.min(1,(event.clientX-rect.left)/rect.width));
+  const y=Math.max(0,Math.min(1,(event.clientY-rect.top)/rect.height));
+  if(kind==="hue")pickerHue=Math.min(359,Math.round(x*359));
+  else{pickerSaturation=Math.round(x*100);pickerValue=Math.round((1-y)*100)}
+  applyLivePicker();
+}
+function bindLivePicker(element,kind){
+  let dragging=false;
+  element.addEventListener("pointerdown",e=>{
+    if(e.button!==undefined&&e.button!==0)return;
+    dragging=true;
+    if(element.setPointerCapture)element.setPointerCapture(e.pointerId);
+    updatePickerFromPointer(e,element,kind);
+    e.preventDefault();
+  });
+  element.addEventListener("pointermove",e=>{if(dragging)updatePickerFromPointer(e,element,kind)});
+  const stop=e=>{
+    dragging=false;
+    try{if(element.hasPointerCapture?.(e.pointerId))element.releasePointerCapture(e.pointerId)}catch(_){}
+  };
+  element.addEventListener("pointerup",stop);
+  element.addEventListener("pointercancel",stop);
+  element.addEventListener("lostpointercapture",()=>{dragging=false});
+  element.addEventListener("keydown",e=>{
+    const step=e.shiftKey?10:1;
+    if(kind==="hue"){
+      if(e.key==="ArrowRight"||e.key==="ArrowUp")pickerHue=(pickerHue+step)%360;
+      else if(e.key==="ArrowLeft"||e.key==="ArrowDown")pickerHue=(pickerHue-step+360)%360;
+      else return;
+    }else{
+      if(e.key==="ArrowRight")pickerSaturation=Math.min(100,pickerSaturation+step);
+      else if(e.key==="ArrowLeft")pickerSaturation=Math.max(0,pickerSaturation-step);
+      else if(e.key==="ArrowUp")pickerValue=Math.min(100,pickerValue+step);
+      else if(e.key==="ArrowDown")pickerValue=Math.max(0,pickerValue-step);
+      else return;
+    }
+    e.preventDefault();applyLivePicker();
+  });
+}
 function setPickerFromHex(value){const clean=value.trim().replace(/^#/,"");if(!/^[0-9a-fA-F]{6}$/.test(clean))return;const rgb=clean.match(/../g).map(v=>parseInt(v,16));[pickerHue,pickerSaturation,pickerValue]=rgbToHsv(...rgb);applyLivePicker()}
 function bindPickerFields(){["pickerH","pickerS","pickerV"].forEach((id,index)=>$(id).addEventListener("change",e=>{const v=Number(e.target.value);if(!Number.isFinite(v))return;const vals=[pickerHue,pickerSaturation,pickerValue];vals[index]=Math.max(0,Math.min([359,100,100][index],v));[pickerHue,pickerSaturation,pickerValue]=vals;applyLivePicker()}));["pickerR","pickerG","pickerB"].forEach((id,index)=>$(id).addEventListener("change",e=>{const rgb=hsvToRgb(pickerHue,pickerSaturation,pickerValue);rgb[index]=Math.max(0,Math.min(255,Number(e.target.value)||0));[pickerHue,pickerSaturation,pickerValue]=rgbToHsv(...rgb);applyLivePicker()}));$("pickerHex").addEventListener("change",e=>setPickerFromHex(e.target.value));$("pickerHex").addEventListener("keydown",e=>{if(e.key==="Enter"){setPickerFromHex(e.target.value);e.target.blur()}})}
 
@@ -354,7 +402,21 @@ $("removeButton").addEventListener("click",()=>removeBackground({model:"ormbg",a
 document.querySelectorAll(".swatch").forEach(b=>{b.addEventListener("click",()=>setBackground(b.dataset.bg))});
 bindLivePicker($("saturationPicker"),"saturation");bindLivePicker($("huePicker"),"hue");bindPickerFields();applyLivePicker();
 $("chooseBackgroundButton").addEventListener("click",()=>$("backgroundInput").click());
-$("backgroundInput").addEventListener("change",async e=>{const file=e.target.files&&e.target.files[0];if(!file)return;try{if(!["image/jpeg","image/png","image/webp"].includes(file.type))throw new Error("Pilih gambar JPG, PNG, atau WebP.");const loaded=await imageFromFile(file);state.backgroundImage=loaded.img;setBackground(loaded.img);$("backgroundImageMeta").textContent="Background: "+file.name;toast("Background gambar berhasil diterapkan.")}catch(err){toast(err.message)}finally{e.target.value=""}});
+$("backgroundInput").addEventListener("change",async e=>{
+  const file=e.target.files&&e.target.files[0];if(!file)return;
+  try{
+    if(!["image/jpeg","image/png","image/webp"].includes(file.type))throw new Error("Pilih gambar JPG, PNG, atau WebP.");
+    if(file.size>30*1024*1024)throw new Error("Ukuran gambar background maksimal 30 MB.");
+    const loaded=await imageFromFile(file);
+    if(state.backgroundUrl)URL.revokeObjectURL(state.backgroundUrl);
+    state.backgroundUrl=loaded.url;
+    state.backgroundImage=loaded.img;
+    setBackground(loaded.img);
+    $("backgroundImageMeta").textContent="Background: "+file.name+" · "+loaded.img.naturalWidth.toLocaleString("id-ID")+" × "+loaded.img.naturalHeight.toLocaleString("id-ID")+" px";
+    toast("Background gambar berhasil diterapkan.");
+  }catch(err){toast(err.message)}
+  finally{e.target.value=""}
+});
 $("eraseMode").addEventListener("click",()=>{state.mode="erase";$("eraseMode").classList.add("active");$("restoreMode").classList.remove("active")});
 $("restoreMode").addEventListener("click",()=>{state.mode="restore";$("restoreMode").classList.add("active");$("eraseMode").classList.remove("active")});
 $("brushSize").addEventListener("input",e=>{state.brushSize=Number(e.target.value);$("brushValue").textContent=state.brushSize+" px"});let edgeTuneTimer=null;function scheduleEdgeTune(){clearTimeout(edgeTuneTimer);edgeTuneTimer=setTimeout(async()=>{if(!state.baseMask)return;state.mask=createCanvas(state.width,state.height);state.mask.getContext("2d").drawImage(state.baseMask,0,0);await applyEdgeCleanup();await naturalizeHairMatte();await sharpenHairEdgeMatte();await decontaminateEdgeColors();render()},180)}$("edgeCleanup").addEventListener("input",e=>{state.edgeCleanup=Number(e.target.value);$("edgeCleanupValue").textContent=state.edgeCleanup+"%";scheduleEdgeTune()});$("decontaminate").addEventListener("input",e=>{state.decontaminate=Number(e.target.value);$("decontaminateValue").textContent=state.decontaminate+"%";scheduleEdgeTune()});
