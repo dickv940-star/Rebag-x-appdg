@@ -1,0 +1,62 @@
+name: Rebag stability checks
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  syntax-and-delivery:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check JavaScript syntax
+        run: node --check app.js
+
+      - name: Check required app assets
+        run: |
+          test -s index.html
+          test -s app.js
+          test -s styles.css
+          test -s sw.js
+          grep -q 'id="photoInput"' index.html
+          grep -q 'id="backgroundInput"' index.html
+          grep -q 'id="previewCanvas"' index.html
+
+      - name: Concurrent static delivery smoke test
+        env:
+          APP_URL: https://dickv940-star.github.io/Rebag-x-appdg
+        run: |
+          node --input-type=module <<'NODE'
+          const base = process.env.APP_URL.replace(/\/$/, "");
+          const paths = ["/", "/index.html", "/app.js", "/styles.css", "/sw.js", "/manifest.json"];
+          let lastError;
+          for (let attempt = 0; attempt < 12; attempt++) {
+            try {
+              const results = await Promise.all(
+                Array.from({ length: 30 }, async (_, i) => {
+                  const path = paths[i % paths.length];
+                  const response = await fetch(base + path, { cache: "no-store" });
+                  if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
+                  const body = await response.text();
+                  if (!body.length) throw new Error(`${path}: empty response`);
+                  if (path === "/app.js" && !body.includes("buildSubjectCanvas")) {
+                    throw new Error("Deployed app.js does not contain the expected optimized renderer");
+                  }
+                  return response.status;
+                })
+              );
+              console.log(`PASS: ${results.length} concurrent static requests succeeded.`);
+              process.exit(0);
+            } catch (error) {
+              lastError = error;
+              await new Promise(resolve => setTimeout(resolve, 5000));
+            }
+          }
+          throw lastError ?? new Error("Static delivery smoke test failed");
+          NODE
