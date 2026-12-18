@@ -1,6 +1,6 @@
 import { pipeline, env, AutoModel, AutoProcessor, RawImage } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2";
 const $ = id => document.getElementById(id);
-const state={source:null,sourceUrl:null,fileName:"rebag-photo",width:0,height:0,mask:null,baseMask:null,subjectCanvas:null,background:"transparent",backgroundImage:null,backgroundUrl:null,mode:"erase",brushSize:32,edgeCleanup:28,decontaminate:100,cleanedSource:null,remover:null,ben2Remover:null,currentModel:"ormbg",mattingModel:null,mattingProcessor:null,modelLoading:false,busy:false,pointerDown:false,lastPoint:null};
+const state={source:null,sourceUrl:null,fileName:"rebag-photo",width:0,height:0,mask:null,baseMask:null,subjectCanvas:null,background:"transparent",backgroundImage:null,backgroundUrl:null,mode:"erase",brushSize:32,edgeCleanup:28,decontaminate:100,cleanedSource:null,remover:null,ben2Remover:null,currentModel:"ormbg",mattingModel:null,mattingProcessor:null,modelLoading:false,modelPromise:null,busy:false,pointerDown:false,lastPoint:null};
 const preview=$("previewCanvas"),brush=$("brushCanvas"),previewCtx=preview.getContext("2d",{willReadFrequently:true}),brushCtx=brush.getContext("2d"),toastEl=$("toast");
 function toast(message){toastEl.textContent=message;toastEl.classList.add("show");clearTimeout(toast._timer);toast._timer=setTimeout(()=>toastEl.classList.remove("show"),3200)}
 function setBusy(busy,label){state.busy=busy;$("removeButton").disabled=busy||!state.source;$("removeButton").textContent=busy?(label||"Memproses…"):"✦ Hapus & ganti background"}
@@ -202,44 +202,31 @@ async function refineHairMatting({automatic=false}={}){
 }
 async function loadModel(){
   if(state.remover)return state.remover;
-  if(state.modelLoading)throw new Error("Model AI sedang disiapkan. Tunggu sebentar.");
-  state.modelLoading=true;
-  try{
-    setProgress(8,"Menyiapkan mesin AI…");
-    env.allowLocalModels=false;
-    env.useBrowserCache=true;
-    let remover=null;
-    if(navigator.gpu&&typeof navigator.gpu.requestAdapter==="function"){
-      try{
-        setProgress(18,"Memeriksa dukungan GPU…");
-        const adapter=await navigator.gpu.requestAdapter();
-        if(adapter&&adapter.features&&adapter.features.has("shader-f16")){
-          setProgress(28,"Menyiapkan AI dengan GPU FP16…");
-          remover=await pipeline("background-removal","Orangebot/ormbg-ONNX",{
-            device:"webgpu",
-            dtype:"fp16"
-          });
-        }else{
-          console.info("WebGPU adapter/FP16 tidak tersedia; langsung menggunakan CPU/WASM.");
-        }
-      }catch(error){
-        console.warn("WebGPU tidak dapat digunakan; beralih ke CPU/WASM.",error);
+  if(state.modelPromise)return state.modelPromise;
+  state.modelPromise=(async()=>{
+    state.modelLoading=true;
+    try{
+      setProgress(8,"Menyiapkan mesin AI…");
+      env.allowLocalModels=false;env.useBrowserCache=true;
+      let remover=null;
+      if(navigator.gpu&&typeof navigator.gpu.requestAdapter==="function"){
+        try{
+          setProgress(18,"Memeriksa dukungan GPU…");
+          const adapter=await navigator.gpu.requestAdapter();
+          if(adapter&&adapter.features&&adapter.features.has("shader-f16")){
+            setProgress(28,"Menyiapkan AI dengan GPU FP16…");
+            remover=await pipeline("background-removal","Orangebot/ormbg-ONNX",{device:"webgpu",dtype:"fp16"});
+          }else console.info("WebGPU adapter/FP16 tidak tersedia; menggunakan CPU/WASM.");
+        }catch(error){console.warn("WebGPU tidak dapat digunakan; beralih ke CPU/WASM.",error)}
+      }else console.info("WebGPU tidak didukung browser; menggunakan CPU/WASM.");
+      if(!remover){
+        setProgress(32,"Menyiapkan AI mode kompatibel (CPU/WASM)…");
+        remover=await pipeline("background-removal","Orangebot/ormbg-ONNX",{device:"wasm",dtype:"uint8"});
       }
-    }else{
-      console.info("WebGPU tidak didukung browser; menggunakan CPU/WASM.");
-    }
-    if(!remover){
-      setProgress(32,"Menyiapkan AI mode kompatibel (CPU/WASM)…");
-      remover=await pipeline("background-removal","Orangebot/ormbg-ONNX",{
-        device:"wasm",
-        dtype:"uint8"
-      });
-    }
-    state.remover=remover;
-    return remover;
-  }finally{
-    state.modelLoading=false;
-  }
+      state.remover=remover;return remover;
+    }finally{state.modelLoading=false}
+  })();
+  try{return await state.modelPromise}finally{state.modelPromise=null}
 }
 async function loadBen2Model(){
   if(state.ben2Remover)return state.ben2Remover;
@@ -268,6 +255,7 @@ async function loadBen2Model(){
   }finally{state.modelLoading=false}
 }
 async function removeBackground({autoRefine=false,model="ormbg"}={}){
+  const startedAt=performance.now();
   if(!state.source||state.busy)return;
   setBusy(true,model==="ben2"?"Menyiapkan BEN2…":"Menyiapkan AI…");
   try{
@@ -310,7 +298,8 @@ async function removeBackground({autoRefine=false,model="ormbg"}={}){
     $("previewStatus").textContent=model==="ben2"?"BEN2 · matte rambut detail":"ORMBG · background terhapus";
     $("resetMask").disabled=false;
     finishProgress();
-    toast(model==="ben2"?"BEN2 selesai. Periksa rambut dan tepian; model alternatif ini masih tahap uji.":"Background berhasil diproses. Periksa tepi objek sebelum ekspor.");
+    const elapsed=((performance.now()-startedAt)/1000).toFixed(1);
+    toast(model==="ben2"?"BEN2 selesai. Periksa rambut dan tepian; model alternatif ini masih tahap uji.":`Background berhasil dihapus dalam ${elapsed} detik. Periksa tepi objek sebelum ekspor.`);
   }catch(error){
     console.error(error);
     finishProgress();
@@ -394,12 +383,12 @@ function paintStroke(point){if(!state.mask||!state.baseMask)return;const ctx=sta
 function onBrushDown(e){if(!state.mask)return;state.pointerDown=true;brush.setPointerCapture(e.pointerId);state.lastPoint=null;const p=getCanvasPoint(e);paintStroke(p);state.lastPoint=p;render()}
 function onBrushMove(e){if(!state.pointerDown)return;const p=getCanvasPoint(e);paintStroke(p);state.lastPoint=p;render()}
 async function onBrushUp(){state.pointerDown=false;state.lastPoint=null;if(state.mask){await decontaminateEdgeColors();render()}}
-async function loadMainPhoto(file){if(!file||!/^image\/(jpeg|png|webp)$/.test(file.type)){toast("Pilih foto JPG, PNG, atau WebP.");return}try{const loaded=await imageFromFile(file);if(state.sourceUrl)URL.revokeObjectURL(state.sourceUrl);state.source=loaded.img;state.sourceUrl=loaded.url;state.width=loaded.img.naturalWidth;state.height=loaded.img.naturalHeight;state.fileName=(file.name||"rebag-photo").replace(/\.[^.]+$/,"").replace(/[^\w-]+/g,"-");state.mask=null;state.baseMask=null;state.cleanedSource=null;$("fileMeta").textContent=file.name+" • "+state.width.toLocaleString("id-ID")+" × "+state.height.toLocaleString("id-ID")+" px";$("previewStatus").textContent="Foto siap diedit";showEditor();$("removeButton").disabled=false;toast("Foto siap. Klik Hapus & ganti background untuk mulai memproses.")}catch(e){toast(e.message)}}
+async function loadMainPhoto(file){if(!file||!/^image\/(jpeg|png|webp)$/.test(file.type)){toast("Pilih foto JPG, PNG, atau WebP.");return}try{const loaded=await imageFromFile(file);if(state.sourceUrl)URL.revokeObjectURL(state.sourceUrl);state.source=loaded.img;state.sourceUrl=loaded.url;state.width=loaded.img.naturalWidth;state.height=loaded.img.naturalHeight;state.fileName=(file.name||"rebag-photo").replace(/\.[^.]+$/,"").replace(/[^\w-]+/g,"-");state.mask=null;state.baseMask=null;state.cleanedSource=null;$("fileMeta").textContent=file.name+" • "+state.width.toLocaleString("id-ID")+" × "+state.height.toLocaleString("id-ID")+" px";$("previewStatus").textContent="Foto siap diedit";showEditor();$("removeButton").disabled=false;$("previewStatus").textContent="Foto siap · AI sedang disiapkan";loadModel().then(()=>{if(state.source===loaded.img)$("previewStatus").textContent="Foto siap · AI siap digunakan"}).catch(error=>{console.warn("Persiapan AI awal gagal:",error);if(state.source===loaded.img)$("previewStatus").textContent="Foto siap · AI dimuat saat mulai"});toast("Foto siap. Mesin AI mulai disiapkan di latar belakang.")}catch(e){toast(e.message)}}
 $("photoInput").addEventListener("change",e=>loadMainPhoto(e.target.files[0]));
 $("dropzone").addEventListener("dragover",e=>{e.preventDefault();$("dropzone").classList.add("dragover")});
 $("dropzone").addEventListener("dragleave",()=>$("dropzone").classList.remove("dragover"));
 $("dropzone").addEventListener("drop",e=>{e.preventDefault();$("dropzone").classList.remove("dragover");loadMainPhoto(e.dataTransfer.files[0])});
-$("removeButton").addEventListener("click",()=>removeBackground({model:"ormbg",autoRefine:true}));
+$("removeButton").addEventListener("click",()=>removeBackground({model:"ormbg",autoRefine:false}));
 document.querySelectorAll(".swatch").forEach(b=>{b.addEventListener("click",()=>setBackground(b.dataset.bg))});
 bindLivePicker($("saturationPicker"),"saturation");bindLivePicker($("huePicker"),"hue");bindPickerFields();applyLivePicker();
 
