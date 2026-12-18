@@ -27,6 +27,9 @@ jobs:
           grep -q 'id="photoInput"' index.html
           grep -q 'id="backgroundInput"' index.html
           grep -q 'id="previewCanvas"' index.html
+          grep -q 'autoRefine:false' app.js
+          grep -q 'loadModel().then' app.js
+          grep -q 'modelPromise' app.js
 
       - name: Concurrent static delivery smoke test
         env:
