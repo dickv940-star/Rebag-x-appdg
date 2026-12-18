@@ -401,7 +401,7 @@ $("dropzone").addEventListener("drop",e=>{e.preventDefault();$("dropzone").class
 $("removeButton").addEventListener("click",()=>removeBackground({model:"ormbg",autoRefine:true}));
 document.querySelectorAll(".swatch").forEach(b=>{b.addEventListener("click",()=>setBackground(b.dataset.bg))});
 bindLivePicker($("saturationPicker"),"saturation");bindLivePicker($("huePicker"),"hue");bindPickerFields();applyLivePicker();
-$("chooseBackgroundButton").addEventListener("click",()=>$("backgroundInput").click());
+
 $("backgroundInput").addEventListener("change",async e=>{
   const file=e.target.files&&e.target.files[0];if(!file)return;
   try{
