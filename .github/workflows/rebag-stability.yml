@@ -27,6 +27,8 @@ jobs:
           grep -q 'id="photoInput"' index.html
           grep -q 'id="backgroundInput"' index.html
           grep -q 'id="previewCanvas"' index.html
+          grep -q 'id="diagModel"' index.html
+          grep -q 'id="diagDuration"' index.html
           grep -q 'autoRefine:false' app.js
           grep -q 'loadModel().then' app.js
           grep -q 'modelPromise' app.js
@@ -42,7 +44,7 @@ jobs:
           for (let attempt = 0; attempt < 12; attempt++) {
             try {
               const results = await Promise.all(
-                Array.from({ length: 30 }, async (_, i) => {
+                Array.from({ length: 100 }, async (_, i) => {
                   const path = paths[i % paths.length];
                   const response = await fetch(base + path, { cache: "no-store" });
                   if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
