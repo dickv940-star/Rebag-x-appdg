@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const state={source:null,sourceUrl:null,fileName:"rebag-photo",width:0,height:0,mask:null,baseMask:null,background:"transparent",backgroundImage:null,mode:"erase",brushSize:32,edgeCleanup:28,decontaminate:100,cleanedSource:null,remover:null,ben2Remover:null,currentModel:"ormbg",mattingModel:null,mattingProcessor:null,modelLoading:false,busy:false,pointerDown:false,lastPoint:null};
 const preview=$("previewCanvas"),brush=$("brushCanvas"),previewCtx=preview.getContext("2d",{willReadFrequently:true}),brushCtx=brush.getContext("2d"),toastEl=$("toast");
 function toast(message){toastEl.textContent=message;toastEl.classList.add("show");clearTimeout(toast._timer);toast._timer=setTimeout(()=>toastEl.classList.remove("show"),3200)}
-function setBusy(busy,label){state.busy=busy;$("removeButton").disabled=busy||!state.source;$("ben2Button").disabled=busy||!state.source;$("removeButton").textContent=busy?(label||"Memproses…"):"✦ Hapus background otomatis"}
+function setBusy(busy,label){state.busy=busy;$("removeButton").disabled=busy||!state.source;$("removeButton").textContent=busy?(label||"Memproses…"):"✦ Hapus & ganti background"}
 function setProgress(value,label){$("progressWrap").hidden=false;$("progressBar").style.width=Math.max(0,Math.min(100,value))+"%";$("progressText").textContent=label}
 function finishProgress(){$("progressWrap").hidden=true;$("progressBar").style.width="0%"}
 function imageFromFile(file){return new Promise((resolve,reject)=>{const url=URL.createObjectURL(file),img=new Image();img.onload=()=>resolve({img,url});img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error("File foto tidak dapat dibuka."))};img.src=url})}
@@ -95,13 +95,13 @@ async function decontaminateEdgeColors(){
   const image=ctx.getImageData(0,0,w,h),src=image.data;
   const alpha=state.mask.getContext("2d",{willReadFrequently:true}).getImageData(0,0,w,h).data;
   const dirs=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]];
-  const maxRadius=4,rs=[],gs=[],bs=[];
+  const maxRadius=8,rs=[],gs=[],bs=[];
   const median=a=>{a.sort((x,y)=>x-y);return a[a.length>>1]};
   for(let y=0;y<h;y++){
     if((y&31)===31)await new Promise(resolve=>setTimeout(resolve,0));
     for(let x=0,i=y*w*4;x<w;x++,i+=4){
       const a=alpha[i+3]/255;
-      if(a<.035||a>.86)continue;
+      if(a<.025||a>.98)continue;
       rs.length=gs.length=bs.length=0;
       for(const [dx,dy] of dirs){
         for(let r=1;r<=maxRadius;r++){
@@ -127,8 +127,7 @@ async function decontaminateEdgeColors(){
 }
 async function refineHairMatting({automatic=false}={}){
   if(!state.source||!state.mask||state.busy)return;
-  const button=$("hairMattingButton");
-  setBusy(true,"Meningkatkan detail rambut…");button.disabled=true;
+  setBusy(true,"Menyempurnakan rambut & tepian…");
   let imageUrl=null;
   try{
     setProgress(12,"Memuat model portrait matting…");
@@ -197,7 +196,7 @@ async function refineHairMatting({automatic=false}={}){
     toast(automatic?"Background utama tetap tersedia. Perapian matte otomatis dilewati.":"Matting rambut tidak berhasil: "+(error.message||"coba lagi."));
   }finally{
     if(imageUrl)URL.revokeObjectURL(imageUrl);
-    finishProgress();setBusy(false);button.disabled=!state.mask;enableExports();
+    finishProgress();setBusy(false);enableExports();
   }
 }
 async function loadModel(){
@@ -301,7 +300,6 @@ async function removeBackground({autoRefine=false,model="ormbg"}={}){
     state.mask=mask;
     state.baseMask=createCanvas(state.width,state.height);
     state.baseMask.getContext("2d").drawImage(mask,0,0);
-    $("hairMattingButton").disabled=false;
     await applyEdgeCleanup();
     await naturalizeHairMatte();
     await sharpenHairEdgeMatte();
@@ -341,20 +339,19 @@ function paintStroke(point){if(!state.mask||!state.baseMask)return;const ctx=sta
 function onBrushDown(e){if(!state.mask)return;state.pointerDown=true;brush.setPointerCapture(e.pointerId);state.lastPoint=null;const p=getCanvasPoint(e);paintStroke(p);state.lastPoint=p;render()}
 function onBrushMove(e){if(!state.pointerDown)return;const p=getCanvasPoint(e);paintStroke(p);state.lastPoint=p;render()}
 async function onBrushUp(){state.pointerDown=false;state.lastPoint=null;if(state.mask){await decontaminateEdgeColors();render()}}
-async function loadMainPhoto(file){if(!file||!/^image\/(jpeg|png|webp)$/.test(file.type)){toast("Pilih foto JPG, PNG, atau WebP.");return}try{const loaded=await imageFromFile(file);if(state.sourceUrl)URL.revokeObjectURL(state.sourceUrl);state.source=loaded.img;state.sourceUrl=loaded.url;state.width=loaded.img.naturalWidth;state.height=loaded.img.naturalHeight;state.fileName=(file.name||"rebag-photo").replace(/\.[^.]+$/,"").replace(/[^\w-]+/g,"-");state.mask=null;state.baseMask=null;state.cleanedSource=null;$("hairMattingButton").disabled=true;$("fileMeta").textContent=file.name+" • "+state.width.toLocaleString("id-ID")+" × "+state.height.toLocaleString("id-ID")+" px";$("previewStatus").textContent="Foto siap diedit";showEditor();toast("Foto diunggah. AI menghapus background; perapian rambut lanjutan tersedia lewat tombol manual.");await removeBackground()}catch(e){toast(e.message)}}
+async function loadMainPhoto(file){if(!file||!/^image\/(jpeg|png|webp)$/.test(file.type)){toast("Pilih foto JPG, PNG, atau WebP.");return}try{const loaded=await imageFromFile(file);if(state.sourceUrl)URL.revokeObjectURL(state.sourceUrl);state.source=loaded.img;state.sourceUrl=loaded.url;state.width=loaded.img.naturalWidth;state.height=loaded.img.naturalHeight;state.fileName=(file.name||"rebag-photo").replace(/\.[^.]+$/,"").replace(/[^\w-]+/g,"-");state.mask=null;state.baseMask=null;state.cleanedSource=null;$("hairMattingButton").disabled=true;$("fileMeta").textContent=file.name+" • "+state.width.toLocaleString("id-ID")+" × "+state.height.toLocaleString("id-ID")+" px";$("previewStatus").textContent="Foto siap diedit";showEditor();toast("Foto siap diproses.");await removeBackground({autoRefine:true})}catch(e){toast(e.message)}}
 $("photoInput").addEventListener("change",e=>loadMainPhoto(e.target.files[0]));
 $("dropzone").addEventListener("dragover",e=>{e.preventDefault();$("dropzone").classList.add("dragover")});
 $("dropzone").addEventListener("dragleave",()=>$("dropzone").classList.remove("dragover"));
 $("dropzone").addEventListener("drop",e=>{e.preventDefault();$("dropzone").classList.remove("dragover");loadMainPhoto(e.dataTransfer.files[0])});
-$("removeButton").addEventListener("click",()=>removeBackground({model:"ormbg"}));
-$("ben2Button").addEventListener("click",()=>removeBackground({model:"ben2"}));
+$("removeButton").addEventListener("click",()=>removeBackground({model:"ormbg",autoRefine:true}));
 document.querySelectorAll(".swatch").forEach(b=>{b.addEventListener("click",()=>setBackground(b.dataset.bg))});
 bindLivePicker($("saturationPicker"),"saturation");bindLivePicker($("huePicker"),"hue");applyLivePicker();
 $("backgroundInput").addEventListener("change",async e=>{const file=e.target.files[0];if(!file)return;try{const loaded=await imageFromFile(file);state.backgroundImage=loaded.img;$("backgroundImageMeta").textContent="Background: "+file.name;setBackground(loaded.img);toast("Background gambar berhasil diterapkan.")}catch(err){toast(err.message)}});
 $("eraseMode").addEventListener("click",()=>{state.mode="erase";$("eraseMode").classList.add("active");$("restoreMode").classList.remove("active")});
 $("restoreMode").addEventListener("click",()=>{state.mode="restore";$("restoreMode").classList.add("active");$("eraseMode").classList.remove("active")});
 $("brushSize").addEventListener("input",e=>{state.brushSize=Number(e.target.value);$("brushValue").textContent=state.brushSize+" px"});let edgeTuneTimer=null;function scheduleEdgeTune(){clearTimeout(edgeTuneTimer);edgeTuneTimer=setTimeout(async()=>{if(!state.baseMask)return;state.mask=createCanvas(state.width,state.height);state.mask.getContext("2d").drawImage(state.baseMask,0,0);await applyEdgeCleanup();await naturalizeHairMatte();await sharpenHairEdgeMatte();await decontaminateEdgeColors();render()},180)}$("edgeCleanup").addEventListener("input",e=>{state.edgeCleanup=Number(e.target.value);$("edgeCleanupValue").textContent=state.edgeCleanup+"%";scheduleEdgeTune()});$("decontaminate").addEventListener("input",e=>{state.decontaminate=Number(e.target.value);$("decontaminateValue").textContent=state.decontaminate+"%";scheduleEdgeTune()});
-$("hairMattingButton").addEventListener("click",refineHairMatting);$("resetMask").addEventListener("click",resetMask);
+$("resetMask").addEventListener("click",resetMask);
 brush.addEventListener("pointerdown",onBrushDown);brush.addEventListener("pointermove",onBrushMove);brush.addEventListener("pointerup",onBrushUp);brush.addEventListener("pointercancel",onBrushUp);
 $("exportPng").addEventListener("click",exportPng);$("exportJpg").addEventListener("click",exportJpg);$("exportPdf").addEventListener("click",exportPdf);
 $("fitButton").addEventListener("click",()=>{if(state.source){showEditor();toast("Pratinjau disesuaikan ke area.")}});
