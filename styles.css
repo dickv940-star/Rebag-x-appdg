@@ -50,3 +50,17 @@
  .stage canvas,.stage canvas#brushCanvas{max-height:298px}
  .export-grid{grid-template-columns:1fr}
 }
+
+/* Full color picker controls */
+.picker-workspace{display:grid;grid-template-columns:minmax(0,1fr) 112px;gap:12px;align-items:start}
+.picker-values{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.picker-values label{display:flex;align-items:center;gap:3px;font-size:10px;color:#667085}
+.picker-values input{min-width:0;width:100%;height:27px;border:1px solid #d8deea;border-radius:5px;padding:3px 5px;font:11px ui-monospace,monospace;color:#273247;background:#fff}
+.picker-values label small{font-size:9px;color:#8a94a5}
+.picker-values .hex-field{grid-column:1/-1;display:grid;grid-template-columns:12px 1fr;align-items:center}
+.picker-values .hex-field input{font-weight:700;letter-spacing:.3px}
+.hue-picker{height:14px}
+.upload-background{width:100%;min-height:42px;border:1px dashed #b9c2d3;border-radius:9px;background:#fafbfe;color:#48536a;font-family:inherit;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;cursor:pointer;margin-top:12px}
+.upload-background:hover{border-color:var(--accent);background:#f4f3ff}
+.visually-hidden-file{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media(max-width:420px){.picker-workspace{grid-template-columns:minmax(0,1fr) 98px;gap:8px}.picker-values{gap:4px}.picker-values input{font-size:10px}}
