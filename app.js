@@ -1,6 +1,6 @@
 import { pipeline, env, AutoModel, AutoProcessor, RawImage } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2";
 const $ = id => document.getElementById(id);
-const state={source:null,sourceUrl:null,fileName:"rebag-photo",width:0,height:0,mask:null,baseMask:null,background:"transparent",backgroundImage:null,backgroundUrl:null,mode:"erase",brushSize:32,edgeCleanup:28,decontaminate:100,cleanedSource:null,remover:null,ben2Remover:null,currentModel:"ormbg",mattingModel:null,mattingProcessor:null,modelLoading:false,busy:false,pointerDown:false,lastPoint:null};
+const state={source:null,sourceUrl:null,fileName:"rebag-photo",width:0,height:0,mask:null,baseMask:null,subjectCanvas:null,background:"transparent",backgroundImage:null,backgroundUrl:null,mode:"erase",brushSize:32,edgeCleanup:28,decontaminate:100,cleanedSource:null,remover:null,ben2Remover:null,currentModel:"ormbg",mattingModel:null,mattingProcessor:null,modelLoading:false,busy:false,pointerDown:false,lastPoint:null};
 const preview=$("previewCanvas"),brush=$("brushCanvas"),previewCtx=preview.getContext("2d",{willReadFrequently:true}),brushCtx=brush.getContext("2d"),toastEl=$("toast");
 function toast(message){toastEl.textContent=message;toastEl.classList.add("show");clearTimeout(toast._timer);toast._timer=setTimeout(()=>toastEl.classList.remove("show"),3200)}
 function setBusy(busy,label){state.busy=busy;$("removeButton").disabled=busy||!state.source;$("removeButton").textContent=busy?(label||"Memproses…"):"✦ Hapus & ganti background"}
@@ -8,7 +8,7 @@ function setProgress(value,label){$("progressWrap").hidden=false;$("progressBar"
 function finishProgress(){$("progressWrap").hidden=true;$("progressBar").style.width="0%"}
 function imageFromFile(file){return new Promise((resolve,reject)=>{const url=URL.createObjectURL(file),img=new Image();img.onload=()=>resolve({img,url});img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error("File foto tidak dapat dibuka."))};img.src=url})}
 function createCanvas(width,height){const c=document.createElement("canvas");c.width=width;c.height=height;return c}
-function buildSubjectCanvas(){const c=createCanvas(state.width,state.height),ctx=c.getContext("2d");ctx.drawImage(state.cleanedSource||state.source,0,0,state.width,state.height);if(state.mask){ctx.globalCompositeOperation="destination-in";ctx.drawImage(state.mask,0,0)}return c}
+function buildSubjectCanvas(){if(!state.subjectCanvas||state.subjectCanvas.width!==state.width||state.subjectCanvas.height!==state.height)state.subjectCanvas=createCanvas(state.width,state.height);const c=state.subjectCanvas,ctx=c.getContext("2d");ctx.globalCompositeOperation="source-over";ctx.clearRect(0,0,state.width,state.height);ctx.drawImage(state.cleanedSource||state.source,0,0,state.width,state.height);if(state.mask){ctx.globalCompositeOperation="destination-in";ctx.drawImage(state.mask,0,0);ctx.globalCompositeOperation="source-over"}return c}
 function drawBackground(ctx){if(state.background==="transparent")return;if(state.background instanceof HTMLImageElement){const bg=state.background,scale=Math.max(state.width/bg.naturalWidth,state.height/bg.naturalHeight),w=bg.naturalWidth*scale,h=bg.naturalHeight*scale;ctx.drawImage(bg,(state.width-w)/2,(state.height-h)/2,w,h)}else{ctx.fillStyle=state.background;ctx.fillRect(0,0,state.width,state.height)}}
 function composeFinalCanvas({forJpg=false}={}){
   const canvas=createCanvas(state.width,state.height),ctx=canvas.getContext("2d");
@@ -25,7 +25,8 @@ function render(){
     renderQueued=false;
     previewCtx.clearRect(0,0,preview.width,preview.height);
     // Preview and downloads share the exact same compositing function.
-    previewCtx.drawImage(composeFinalCanvas(),0,0);
+    drawBackground(previewCtx);
+    previewCtx.drawImage(buildSubjectCanvas(),0,0);
   });
 }
 function showEditor(){if(!state.source)return;$("removeButton").disabled=state.busy;$("emptyState").hidden=true;preview.width=brush.width=state.width;preview.height=brush.height=state.height;preview.classList.add("visible");brush.classList.add("visible");brush.style.pointerEvents=state.mask?"auto":"none";brushCtx.clearRect(0,0,brush.width,brush.height);render();$("dimensions").textContent=state.width.toLocaleString("id-ID")+" × "+state.height.toLocaleString("id-ID")+" px";$("previewStatus").textContent=state.mask?"Background terhapus":"Foto asli";$("zoomLabel").textContent="Rasio dan resolusi asli";$("resetMask").disabled=!state.mask;enableExports()}
